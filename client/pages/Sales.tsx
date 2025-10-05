@@ -468,28 +468,68 @@ export default function Sales() {
     toast({ title: "Exported", description: "Sales CSV downloaded." });
   };
 
-  const handleExportJSON = () => {
+  const handleExportJSON = () => {};
+
+  const handleExportExcel = () => {
     setExportMenuOpen(false);
-    const data = JSON.stringify(
-      filteredInvoices.map((inv) => ({
-        ...inv,
-        items: inv.items.map((it) => ({
-          id: it.id,
-          productId: it.productId,
-          productName: it.productName,
-          quantity: it.quantity,
-          unitPrice: it.unitPrice,
-          discount: it.discount,
-          total: it.total,
-        })),
-      })),
-      null,
-      2,
-    );
-    const blob = new Blob([data], { type: "application/json" });
+    const headers = [
+      t("sales.invoice_number"),
+      t("clients.client", { defaultValue: "Client" }),
+      t("common.date"),
+      t("common.amount"),
+      t("common.status"),
+    ];
+    const rows = filteredInvoices
+      .slice()
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .map(
+        (inv) =>
+          `<tr>
+            <td>${inv.invoiceNumber}</td>
+            <td>${inv.clientName}</td>
+            <td>${formatDateTime(inv.date)}</td>
+            <td>${inv.total.toFixed(2)}</td>
+            <td>${inv.borrow ? t("finance.borrow", "Borrow") : t(`status.${inv.status}`)}</td>
+          </tr>`,
+      )
+      .join("");
+
+    const html = `<!doctype html><html><head><meta charset="utf-8" /><style>
+      body{font-family:Inter,Arial,sans-serif}
+      .header{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+      .brand{width:36px;height:36px;border-radius:8px;border:1px solid #e5e7eb;object-fit:contain}
+      .seal{width:44px;height:44px;border:3px solid #2563eb;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#fff;box-shadow:0 0 0 4px rgba(37,99,235,.12)}
+      .seal .text{color:#2563eb;font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+      h1{font-size:16px;margin:0}
+      .subtitle{color:#64748b;font-size:12px}
+      table{border-collapse:collapse;width:100%}
+      th,td{border:1px solid #e5e7eb;padding:8px 10px;text-align:left;font-size:12px}
+      th{background:#f8fafc}
+    </style></head><body>
+      <div class="header">
+        <div class="seal"><div class="text">${t("sales.official_seal", "Official Seal")}</div></div>
+        <div>
+          <h1>${t("navigation.sales")} — ${t("dashboard.recent_activity", "Recent Activity")}</h1>
+          <div class="subtitle">${new Date().toLocaleString(i18n.language || "en")}</div>
+        </div>
+      </div>
+      <table>
+        <thead><tr>${headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </body></html>`;
+
+    const blob = new Blob([html], {
+      type: "application/vnd.ms-excel;charset=utf-8;",
+    });
     const today = new Date().toISOString().slice(0, 10);
-    downloadBlob(blob, `sales-report-${today}.json`);
-    toast({ title: "Exported", description: "Sales JSON downloaded." });
+    downloadBlob(blob, `sales-report-${today}.xls`);
+    toast({
+      title: t("common.export"),
+      description: t("dashboard.export_as_excel", {
+        defaultValue: "Excel downloaded",
+      }),
+    });
   };
 
   // Open a print window using a hidden iframe (reduces browser freezes)
@@ -517,6 +557,10 @@ export default function Sales() {
         .container { max-width: 1000px; margin: 24px auto; padding: 24px; }
         .card { background: white; border: 1px solid #e5e7eb; border-radius: 12px; padding: 24px; box-shadow: 0 2px 6px rgba(0,0,0,.04); }
         .header { display:flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+        .brandwrap { display:flex; align-items:center; gap:12px; }
+        .brand { width: 36px; height: 36px; border-radius: 8px; object-fit: contain; border: 1px solid #e5e7eb; background:#fff; }
+        .seal { width: 44px; height: 44px; border: 3px solid #2563eb; border-radius: 50%; display:flex; align-items:center; justify-content:center; background:#fff; box-shadow:0 0 0 4px rgba(37,99,235,.12); }
+        .seal .text { color:#2563eb; font-size:9px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
         h1 { font-size: 24px; margin: 0 0 8px; }
         .subtitle { color:#64748b; font-size: 14px; }
         .badge { display:inline-block; padding: 4px 10px; background: rgba(37,99,235,.08); color: var(--primary); border:1px solid rgba(37,99,235,.18); border-radius: 999px; font-weight: 600; font-size: 12px; }
@@ -590,9 +634,9 @@ export default function Sales() {
           ? `${t("sales.last_month")} (${dateStr})`
           : `${t("finance.last_12_months", "Last 12 Months")} (${dateStr})`;
 
-    // KPIs should reflect only paid (ad-status) sales
-    const paidData = data.filter((inv) => inv.status === "paid");
-    const totals = paidData.reduce(
+    // Show ONLY Paid invoices and Borrow records (do not include others)
+    const visible = data.filter((inv) => inv.status === "paid" || !!inv.borrow);
+    const totals = visible.reduce(
       (acc, inv) => {
         acc.subtotal += inv.subtotal;
         acc.tax += inv.taxAmount;
@@ -603,7 +647,7 @@ export default function Sales() {
       { subtotal: 0, tax: 0, discount: 0, total: 0 },
     );
 
-    const rows = data
+    const rows = visible
       .slice()
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
       .map(
@@ -612,7 +656,7 @@ export default function Sales() {
           <td>${inv.clientName}</td>
           <td>${formatDateTime(inv.date)}</td>
           <td class="right">${formatCurrency(inv.total)}</td>
-          <td><span class="badge">${t(`status.${inv.status}`)}</span></td>
+          <td><span class="badge">${inv.borrow ? t("finance.borrow", "Borrow") : t(`status.${inv.status}`)}</span></td>
         </tr>`,
       )
       .join("");
@@ -621,9 +665,12 @@ export default function Sales() {
       <div class="container">
         <div class="card">
           <div class="header">
-            <div>
-              <h1>${t("navigation.sales")} — ${t("dashboard.recent_activity", "Recent Activity")}</h1>
-              <div class="subtitle">${t("finance.report_title", "FINANCIAL REPORT").replace("FINANCIAL", t("navigation.sales"))}</div>
+            <div class="brandwrap">
+              <div class="seal"><div class="text">${t("sales.official_seal", "Official Seal")}</div></div>
+              <div>
+                <h1>${t("navigation.sales")} — ${t("dashboard.recent_activity", "Recent Activity")}</h1>
+                <div class="subtitle">${t("finance.report_title", "FINANCIAL REPORT").replace("FINANCIAL", t("navigation.sales"))}</div>
+              </div>
             </div>
             <div class="badge">${period === "today" ? t("sales.today") : period === "last_month" ? t("sales.last_month") : t("finance.last_12_months", "Last 12 Months")}</div>
           </div>
@@ -632,7 +679,7 @@ export default function Sales() {
               <div>
                 <h3>${t("dashboard.kpi_at_glance", "KPI at a glance")}</h3>
                 <div class="totals">
-                  <div class="row"><span>${t("sales.total_invoices")}</span><span class="right">${paidData.length}</span></div>
+                  <div class="row"><span>${t("sales.total_invoices")}</span><span class="right">${visible.length}</span></div>
                   <div class="row"><span>${t("sales.total_revenue")}</span><span class="right">${formatCurrency(totals.total)}</span></div>
                   <div class="row"><span>${t("sales.subtotal")}</span><span class="right">${formatCurrency(totals.subtotal)}</span></div>
                   <div class="row"><span>${t("sales.tax")}</span><span class="right">${formatCurrency(totals.tax)}</span></div>
@@ -765,9 +812,12 @@ export default function Sales() {
       <div class="container">
         <div class="card">
           <div class="header">
-            <div>
-              <h1>${t("sales.report.invoice_heading", "INVOICE")} ${inv.invoiceNumber}</h1>
-              <div class="subtitle">${t("sales.invoice_details")}</div>
+            <div class="brandwrap">
+              <div class="seal"><div class="text">${t("sales.official_seal", "Official Seal")}</div></div>
+              <div>
+                <h1>${t("sales.report.invoice_heading", "INVOICE")} ${inv.invoiceNumber}</h1>
+                <div class="subtitle">${t("sales.invoice_details")}</div>
+              </div>
             </div>
             <div class="badge">${t(`status.${inv.status}`)}</div>
           </div>
@@ -1571,11 +1621,14 @@ export default function Sales() {
           <DropdownMenu open={exportMenuOpen} onOpenChange={setExportMenuOpen}>
             <DropdownMenuTrigger asChild>
               <Button variant="outline">
-                <Download className="mr-2 h-4 w-4" /> Export
+                <Download className="mr-2 h-4 w-4" />{" "}
+                {t("dashboard.export_report")}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuLabel>Export filtered</DropdownMenuLabel>
+              <DropdownMenuLabel>
+                {t("dashboard.export_options")}
+              </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={(e) => {
@@ -1585,6 +1638,14 @@ export default function Sales() {
                 }}
               >
                 <Receipt className="mr-2 h-4 w-4" /> PDF
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={(e) => {
+                  e.preventDefault();
+                  handleExportExcel();
+                }}
+              >
+                <FileSpreadsheet className="mr-2 h-4 w-4" /> Excel
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
